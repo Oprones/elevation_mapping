@@ -14,8 +14,10 @@
 #include <memory>
 #include <mutex>
 #include <thread>
+#include <vector>
 
 #include <grid_map_core/GridMap.hpp>
+#include <rclcpp/rclcpp.hpp>
 
 #include "elevation_mapping/postprocessing/PostprocessingPipelineFunctor.hpp"
 #include "elevation_mapping/postprocessing/PostprocessingWorker.hpp"
@@ -24,11 +26,6 @@ namespace elevation_mapping {
 
 /**
  * @brief A handler for executing postprocessing pipelines in parallel.
- *
- * @remark This class starts poolSize threads.
- * It is intentional that if raw maps come in faster than the post processing works some raw maps are skipped.
- * There is a minimal critical section updating the availableServices_ structure.
- * Workers operate on copies of the raw elevation map instead of working on the same data.
  */
 class PostprocessorPool {
  public:
@@ -37,9 +34,9 @@ class PostprocessorPool {
   /**
    * @brief Constructor.
    * @param poolSize The number of worker threads to allocate.
-   * @param nodeHandle The node handle used to configure the task to run and to publish the finished tasks.
+   * @param nodeHandle The ROS 2 node used to configure the task to run and to publish the finished tasks.
    */
-  PostprocessorPool(std::size_t poolSize, ros::NodeHandle nodeHandle);
+  PostprocessorPool(std::size_t poolSize, std::shared_ptr<rclcpp::Node> nodeHandle);
 
   /**
    * @brief Destructor.
@@ -69,11 +66,13 @@ class PostprocessorPool {
    */
   void wrapTask(size_t serviceIndex);
 
+  //! ROS 2 node handle.
+  std::shared_ptr<rclcpp::Node> nodeHandle_;
+
   // Post-processing workers.
   std::vector<std::unique_ptr<PostprocessingWorker>> workers_;
 
-  //! Container holding the service ids which have corresponding threads. The only object that is used in a mutual exclusive manner and must
-  //! be protected by availableServicesMutex_.
+  //! Container holding the service ids which have corresponding threads.
   boost::mutex availableServicesMutex_;
   std::deque<size_t> availableServices_;
 };

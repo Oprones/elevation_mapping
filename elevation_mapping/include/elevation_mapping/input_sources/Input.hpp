@@ -8,8 +8,8 @@
 
 #pragma once
 
-#include <XmlRpc.h>
-#include <ros/ros.h>
+#include <rclcpp/rclcpp.hpp>
+#include <memory>
 #include <string>
 
 #include "elevation_mapping/ThreadSafeDataWrapper.hpp"
@@ -19,20 +19,19 @@ namespace elevation_mapping {
 class ElevationMapping;  // Forward declare to avoid cyclic import dependency.
 
 /**
- * @brief An Input feeds data to ElevationMapping callbacks. E.g it holds a subscription to an sensor source and registered an appropriate
+ * @brief An Input feeds data to ElevationMapping callbacks. E.g it holds a subscription to a sensor source and registers an appropriate
  * ElevationMapping callback.
  */
 class Input {
  public:
   template <typename MsgT>
-  using CallbackT = void (ElevationMapping::*)(const boost::shared_ptr<const MsgT>&, bool, const SensorProcessorBase::Ptr&);
+  using CallbackT = void (ElevationMapping::*)(const std::shared_ptr<const MsgT>&, bool, const SensorProcessorBase::Ptr&);
 
   /**
    * @brief Constructor.
-   * @param nh Reference to the nodeHandle of the manager. Used to subscribe
-   * to inputs.
+   * @param nh Reference to the node of the manager. Used to subscribe to inputs.
    */
-  explicit Input(ros::NodeHandle nh);
+  explicit Input(std::shared_ptr<rclcpp::Node> nh);
 
   /**
    * Whether the input source is enabled or not.
@@ -43,13 +42,13 @@ class Input {
   }
 
   /**
-   * @brief Configure the input source.
+   * @brief Configure the input source from ROS 2 parameters under `<inputSourcesNamespace>.<name>.*`.
    * @param name Name of this input source.
-   * @param configuration to configure from.
+   * @param inputSourcesNamespace Parameter namespace prefix containing this input source.
    * @param generalSensorProcessorParameters Parameters shared by all sensor processors.
    * @return True if configuring was successful.
    */
-  bool configure(std::string name, const XmlRpc::XmlRpcValue& configuration,
+  bool configure(std::string name, const std::string& inputSourcesNamespace,
                  const SensorProcessorBase::GeneralParameters& generalSensorProcessorParameters);
 
   /**
@@ -62,8 +61,7 @@ class Input {
   void registerCallback(ElevationMapping& map, CallbackT<MsgT> callback);
 
   /**
-   * @return The topic (as absolute path, with renames) that this input
-   * subscribes to.
+   * @return The topic that this input subscribes to.
    */
   std::string getSubscribedTopic() const;
 
@@ -78,18 +76,17 @@ class Input {
  private:
   /**
    * @brief Configures the used sensor processor from the given parameters.
-   * @param name The name of this input source
-   * @param parameters The parameters of this input source
-   * @param generalSensorProcessorParameters  General parameters needed for the sensor processor that are not specific to this sensor
-   * processor.
+   * @param name The name of this input source.
+   * @param parameterPrefix Parameter prefix for this input source (e.g. "input_sources.lidar.").
+   * @param generalSensorProcessorParameters General parameters needed for the sensor processor.
    * @return True if successful.
    */
-  bool configureSensorProcessor(std::string name, const XmlRpc::XmlRpcValue& parameters,
+  bool configureSensorProcessor(std::string name, const std::string& parameterPrefix,
                                 const SensorProcessorBase::GeneralParameters& generalSensorProcessorParameters);
 
-  // ROS connection.
-  ros::Subscriber subscriber_;
-  ros::NodeHandle nodeHandle_;
+  // ROS 2 connection.
+  rclcpp::SubscriptionBase::SharedPtr subscriber_;
+  std::shared_ptr<rclcpp::Node> nodeHandle_;
 
   //! Sensor processor
   SensorProcessorBase::Ptr sensorProcessor_;
@@ -109,10 +106,14 @@ class Input {
 template <typename MsgT>
 void Input::registerCallback(ElevationMapping& map, CallbackT<MsgT> callback) {
   const Parameters parameters{parameters_.getData()};
-  subscriber_ = nodeHandle_.subscribe<MsgT>(
-      parameters.topic_, parameters.queueSize_,
-      std::bind(callback, std::ref(map), std::placeholders::_1, parameters.publishOnUpdate_, std::ref(sensorProcessor_)));
-  ROS_INFO("Subscribing to %s: %s, queue_size: %i.", parameters.type_.c_str(), parameters.topic_.c_str(), parameters.queueSize_);
+  const auto publishOnUpdate = parameters.publishOnUpdate_;
+  subscriber_ = nodeHandle_->create_subscription<MsgT>(
+      parameters.topic_, rclcpp::QoS(rclcpp::KeepLast(parameters.queueSize_ > 0 ? parameters.queueSize_ : 1)),
+      [&map, callback, publishOnUpdate, this](const typename MsgT::ConstSharedPtr msg) {
+        (map.*callback)(msg, publishOnUpdate, sensorProcessor_);
+      });
+  RCLCPP_INFO(nodeHandle_->get_logger(), "Subscribing to %s: %s, queue_size: %u.", parameters.type_.c_str(),
+              parameters.topic_.c_str(), parameters.queueSize_);
 }
 
 }  // namespace elevation_mapping

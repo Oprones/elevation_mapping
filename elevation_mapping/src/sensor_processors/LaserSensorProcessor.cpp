@@ -27,17 +27,19 @@ namespace elevation_mapping {
  * International Conference on Applied Robotics for the Power Industry (CARPI), 2012.
  */
 
-LaserSensorProcessor::LaserSensorProcessor(ros::NodeHandle& nodeHandle, const SensorProcessorBase::GeneralParameters& generalParameters)
-    : SensorProcessorBase(nodeHandle, generalParameters) {}
+LaserSensorProcessor::LaserSensorProcessor(std::shared_ptr<rclcpp::Node>& nodeHandle,
+                                           const SensorProcessorBase::GeneralParameters& generalParameters,
+                                           std::string parameterPrefix)
+    : SensorProcessorBase(nodeHandle, generalParameters, std::move(parameterPrefix)) {}
 
 LaserSensorProcessor::~LaserSensorProcessor() = default;
 
 bool LaserSensorProcessor::readParameters() {
   SensorProcessorBase::readParameters();
   auto [parameters, parameterGuard]{parameters_.getDataToWrite()};
-  nodeHandle_.param("sensor_processor/min_radius", parameters.sensorParameters_["min_radius"], 0.0);
-  nodeHandle_.param("sensor_processor/beam_angle", parameters.sensorParameters_["beam_angle"], 0.0);
-  nodeHandle_.param("sensor_processor/beam_constant", parameters.sensorParameters_["beam_constant"], 0.0);
+  getOrDeclareParam("sensor_processor.min_radius", parameters.sensorParameters_["min_radius"], 0.0);
+  getOrDeclareParam("sensor_processor.beam_angle", parameters.sensorParameters_["beam_angle"], 0.0);
+  getOrDeclareParam("sensor_processor.beam_constant", parameters.sensorParameters_["beam_constant"], 0.0);
   return true;
 }
 

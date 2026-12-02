@@ -8,6 +8,8 @@
 
 #pragma once
 
+#include <limits>
+
 namespace elevation_mapping {
 
 template <typename Scalar>

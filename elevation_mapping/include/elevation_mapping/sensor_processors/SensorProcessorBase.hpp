@@ -8,20 +8,25 @@
 
 #pragma once
 
-// ROS
-#include <ros/ros.h>
-#include <tf/transform_listener.h>
+// ROS 2
+#include <rclcpp/rclcpp.hpp>
+#include <tf2_ros/buffer.h>
+#include <tf2_ros/transform_listener.h>
 
 // Eigen
 #include <Eigen/Core>
+#include <Eigen/Geometry>
 
 // Kindr
 #include <kindr/Core>
 
 // STL
+#include <limits>
 #include <memory>
 #include <string>
 #include <unordered_map>
+#include <utility>
+#include <vector>
 
 // Elevation Mapping
 #include "elevation_mapping/PointXYZRGBConfidenceRatio.hpp"
@@ -33,9 +38,6 @@ namespace elevation_mapping {
  * Generic Sensor processor base class. Provides functionalities
  * common to all sensors and defines the interface for specialized
  * sensor processor classes.
- * Cleans the point cloud, transforms it to a desired frame, and
- * computes the measurement variances based on a sensor model in
- * the desired frame.
  */
 class SensorProcessorBase {
  public:
@@ -53,10 +55,12 @@ class SensorProcessorBase {
 
   /*!
    * Constructor.
-   * @param nodeHandle the ROS node handle.
-   * @param generalConfig General parameters that the sensor processor must know in order to work. // TODO (magnus) improve documentation.
+   * @param nodeHandle the ROS 2 node.
+   * @param generalConfig General parameters that the sensor processor must know in order to work.
+   * @param parameterPrefix Optional dot-terminated prefix for parameter lookup (e.g., "input_sources.lidar.").
    */
-  SensorProcessorBase(ros::NodeHandle& nodeHandle, const GeneralParameters& generalConfig);
+  SensorProcessorBase(std::shared_ptr<rclcpp::Node>& nodeHandle, const GeneralParameters& generalConfig,
+                      std::string parameterPrefix = "");
 
   /*!
    * Destructor.
@@ -66,9 +70,10 @@ class SensorProcessorBase {
   /*!
    * Processes the point cloud.
    * @param[in] pointCloudInput the input point cloud.
-   * @param[in] targetFrame the frame to which the point cloud should be transformed. // TODO Update.
-   * @param[out] pointCloudOutput the processed point cloud.
+   * @param[in] robotPoseCovariance the robot pose covariance matrix.
+   * @param[out] pointCloudMapFrame the processed point cloud in map frame.
    * @param[out] variances the measurement variances expressed in the target frame.
+   * @param[in] sensorFrame the frame of the sensor.
    * @return true if successful.
    */
   bool process(PointCloudType::ConstPtr pointCloudInput, const Eigen::Matrix<double, 6, 6>& robotPoseCovariance,
@@ -119,10 +124,10 @@ class SensorProcessorBase {
    * @param timeStamp the time stamp for the transformation.
    * @return true if successful.
    */
-  bool updateTransformations(const ros::Time& timeStamp);
+  bool updateTransformations(const rclcpp::Time& timeStamp);
 
   /*!
-   * Transforms the point cloud the a target frame.
+   * Transforms the point cloud to a target frame.
    * @param[in] pointCloud the point cloud to be transformed.
    * @param[out] pointCloudTransformed the resulting point cloud after transformation.
    * @param[in] targetFrame the desired target frame.
@@ -132,15 +137,29 @@ class SensorProcessorBase {
 
   /*!
    * Removes points with z-coordinate above a limit in map frame.
-   * @param[in/out] pointCloud the point cloud to be cropped.
+   * @param[in] reference reference point cloud in map frame.
+   * @param[in/out] pointClouds the point clouds to be cropped.
    */
   void removePointsOutsideLimits(PointCloudType::ConstPtr reference, std::vector<PointCloudType::Ptr>& pointClouds);
 
-  //! ROS nodehandle.
-  ros::NodeHandle& nodeHandle_;
+  template <typename T>
+  void getOrDeclareParam(const std::string& name, T& value, const T& defaultValue) {
+    const std::string fullName = parameterPrefix_ + name;
+    if (!nodeHandle_->has_parameter(fullName)) {
+      nodeHandle_->declare_parameter<T>(fullName, defaultValue);
+    }
+    nodeHandle_->get_parameter(fullName, value);
+  }
 
-  //! TF transform listener.
-  tf::TransformListener transformListener_;
+  //! ROS 2 node handle.
+  std::shared_ptr<rclcpp::Node> nodeHandle_;
+
+  //! Parameter namespace prefix (e.g. "" or "input_sources.lidar.").
+  std::string parameterPrefix_;
+
+  //! TF2 buffer and transform listener.
+  std::shared_ptr<tf2_ros::Buffer> transformBuffer_;
+  std::shared_ptr<tf2_ros::TransformListener> transformListener_;
 
   //! Rotation from Base to Sensor frame (C_SB)
   kindr::RotationMatrixD rotationBaseToSensor_;

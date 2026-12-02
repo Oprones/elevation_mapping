@@ -24,8 +24,10 @@ namespace elevation_mapping {
  * Noiseless, perfect sensor.
  */
 
-PerfectSensorProcessor::PerfectSensorProcessor(ros::NodeHandle& nodeHandle, const SensorProcessorBase::GeneralParameters& generalParameters)
-    : SensorProcessorBase(nodeHandle, generalParameters) {}
+PerfectSensorProcessor::PerfectSensorProcessor(std::shared_ptr<rclcpp::Node>& nodeHandle,
+                                               const SensorProcessorBase::GeneralParameters& generalParameters,
+                                               std::string parameterPrefix)
+    : SensorProcessorBase(nodeHandle, generalParameters, std::move(parameterPrefix)) {}
 
 PerfectSensorProcessor::~PerfectSensorProcessor() = default;
 

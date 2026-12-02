@@ -27,7 +27,9 @@ class StereoSensorProcessor : public SensorProcessorBase {
    * Constructor.
    * @param nodeHandle the ROS node handle.
    */
-  StereoSensorProcessor(ros::NodeHandle& nodeHandle, const SensorProcessorBase::GeneralParameters& generalParameters);
+  StereoSensorProcessor(std::shared_ptr<rclcpp::Node>& nodeHandle,
+                        const SensorProcessorBase::GeneralParameters& generalParameters,
+                        std::string parameterPrefix = "");
 
   /*!
    * Destructor.
