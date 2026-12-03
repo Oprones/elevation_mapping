@@ -14,21 +14,26 @@
 
 namespace elevation_mapping {
 
-RobotMotionMapUpdater::RobotMotionMapUpdater(ros::NodeHandle nodeHandle) : nodeHandle_(nodeHandle), covarianceScale_(1.0) {
+RobotMotionMapUpdater::RobotMotionMapUpdater(std::shared_ptr<rclcpp::Node> nodeHandle)
+    : nodeHandle_(std::move(nodeHandle)), previousUpdateTime_(0, 0, RCL_ROS_TIME), covarianceScale_(1.0) {
   previousReducedCovariance_.setZero();
-  previousUpdateTime_ = ros::Time::now();
+  previousUpdateTime_ = nodeHandle_->now();
   // TODO(max): How to initialize previousRobotPose_?
 }
 
 RobotMotionMapUpdater::~RobotMotionMapUpdater() = default;
 
 bool RobotMotionMapUpdater::readParameters() {
-  nodeHandle_.param("robot_motion_map_update/covariance_scale", covarianceScale_, 1.0);
+  const std::string paramName = "robot_motion_map_update.covariance_scale";
+  if (!nodeHandle_->has_parameter(paramName)) {
+    nodeHandle_->declare_parameter<double>(paramName, 1.0);
+  }
+  nodeHandle_->get_parameter(paramName, covarianceScale_);
   return true;
 }
 
 bool RobotMotionMapUpdater::update(ElevationMap& map, const Pose& robotPose, const PoseCovariance& robotPoseCovariance,
-                                   const ros::Time& time) {
+                                   const rclcpp::Time& time) {
   const PoseCovariance robotPoseCovarianceScaled = covarianceScale_ * robotPoseCovariance;
 
   // Check if update necessary.

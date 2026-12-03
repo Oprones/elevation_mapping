@@ -10,9 +10,11 @@
 
 #include <boost/asio.hpp>
 #include <boost/thread.hpp>
+#include <memory>
 #include <thread>
 
 #include <grid_map_core/GridMap.hpp>
+#include <rclcpp/rclcpp.hpp>
 
 #include "elevation_mapping/postprocessing/PostprocessingPipelineFunctor.hpp"
 
@@ -29,7 +31,7 @@ class PostprocessingWorker {
  public:
   using GridMap = grid_map::GridMap;
 
-  explicit PostprocessingWorker(ros::NodeHandle nodeHandle);
+  explicit PostprocessingWorker(std::shared_ptr<rclcpp::Node> nodeHandle);
 
   /*! @name Accessors */
   ///@{
@@ -68,9 +70,6 @@ class PostprocessingWorker {
   PostprocessingPipelineFunctor functor_;
 
   //! BOOST Service Worker Infrastructure.
-  //! The io_service objects provide the interface to post an asynchronous task.
-  //! The work object ensures that the io_service run() method keeps spinning and accepts tasks.
-  //! A thread executes the io_service::run() method, which does io_service::work, ie accepting and executing new tasks.
   //! IO service for asynchronous operation.
   boost::asio::io_service ioService_;
   //! IO service work notifier

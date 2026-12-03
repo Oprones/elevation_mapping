@@ -17,8 +17,11 @@
 // Kindr
 #include <kindr/Core>
 
-// ROS
-#include <ros/ros.h>
+// ROS 2
+#include <rclcpp/rclcpp.hpp>
+
+// STL
+#include <memory>
 
 namespace elevation_mapping {
 
@@ -36,7 +39,7 @@ class RobotMotionMapUpdater {
   /*!
    * Constructor.
    */
-  explicit RobotMotionMapUpdater(ros::NodeHandle nodeHandle);
+  explicit RobotMotionMapUpdater(std::shared_ptr<rclcpp::Node> nodeHandle);
 
   /*!
    * Destructor.
@@ -58,7 +61,7 @@ class RobotMotionMapUpdater {
    * @param[in] time the time of the current update.
    * @return true if successful.
    */
-  bool update(ElevationMap& map, const Pose& robotPose, const PoseCovariance& robotPoseCovariance, const ros::Time& time);
+  bool update(ElevationMap& map, const Pose& robotPose, const PoseCovariance& robotPoseCovariance, const rclcpp::Time& time);
 
  private:
   /*!
@@ -75,16 +78,16 @@ class RobotMotionMapUpdater {
    * Computes the covariance between the new and the previous pose.
    * @param[in] robotPose the current robot pose.
    * @param[in] reducedCovariance the current robot pose covariance matrix (reduced).
-   * @param[out] relativeRobotPoseCovariance the relative covariance between the current and the previous robot pose (reduced form).
+   * @param[out] relativeCovariance the relative covariance between the current and the previous robot pose (reduced form).
    * @return true if successful.
    */
   bool computeRelativeCovariance(const Pose& robotPose, const ReducedCovariance& reducedCovariance, ReducedCovariance& relativeCovariance);
 
-  //! ROS nodehandle.
-  ros::NodeHandle nodeHandle_;
+  //! ROS 2 node handle.
+  std::shared_ptr<rclcpp::Node> nodeHandle_;
 
   //! Time of the previous update.
-  ros::Time previousUpdateTime_;
+  rclcpp::Time previousUpdateTime_;
 
   //! Previous robot pose.
   Pose previousRobotPose_;

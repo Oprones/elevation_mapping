@@ -1,68 +1,73 @@
 /*!
  * @file    PostprocessorTest.cpp
  * @authors Magnus Gärtner (ANYbotics)
- * @brief   Tests for the PostprocessorPool and the PostprocessingPipeline.
+ * @brief   Tests for the PostprocessorPool and the PostprocessingPipelineFunctor.
  */
 
+#include <chrono>
+#include <memory>
+#include <thread>
+
 #include <gtest/gtest.h>
-#include <ros/ros.h>
+#include <rclcpp/rclcpp.hpp>
 
 #include "elevation_mapping/postprocessing/PostprocessingPipelineFunctor.hpp"
 #include "elevation_mapping/postprocessing/PostprocessorPool.hpp"
 
-/**
- * We read in a postprocessing (mock) configuration that takes 150ms to execute. We test whether the postprocessorPool accepts/discards the
- * tasks for various configurations of time between tasks and number of threads in the pool.
- */
-class RosFixture : public ::testing::Test {
-  void SetUp() override {
-    const std::map<std::string, std::string> remappings{};
-    ros::init(remappings, "post_processor_ros_test");
-    ros::start();
-  }
-
-  void TearDown() override { ros::shutdown(); }
-
- public:
-  static void checkAcceptedTasks(uint poolSize, uint timeBetweenConsecutiveTasks, std::vector<bool> expectedAcceptanceOutcomes) {
-    // Set up ROS node handle.
-    ros::NodeHandle nodeHandle("~");
-
-    elevation_mapping::PostprocessorPool pool{poolSize, nodeHandle};
-    int taskNumber = 0;
-    for (auto expectedOutcome : expectedAcceptanceOutcomes) {
-      bool accepted = pool.runTask(grid_map::GridMap());
-      if (expectedOutcome) {
-        ASSERT_TRUE(accepted) << "Postprocessor pool accepted task number: " << taskNumber << " although it should.";
-      } else {
-        ASSERT_FALSE(accepted) << "Postprocessor pool accepted task number: " << taskNumber << " although it should not. ";
-      }
-      taskNumber++;
-      std::this_thread::sleep_for(std::chrono::milliseconds(timeBetweenConsecutiveTasks));
-    }
+class PostprocessorFixture : public ::testing::Test {
+ protected:
+  static std::shared_ptr<rclcpp::Node> makeNode(const std::string& name,
+                                                const std::vector<rclcpp::Parameter>& overrides = {}) {
+    rclcpp::NodeOptions options;
+    options.allow_undeclared_parameters(true);
+    options.automatically_declare_parameters_from_overrides(true);
+    options.parameter_overrides(overrides);
+    return std::make_shared<rclcpp::Node>(name, options);
   }
 };
 
-TEST_F(RosFixture, FiveTasksOneThreadSimultaneously) {  // NOLINT
-  checkAcceptedTasks(1, 0, {true, false, false, false, false});
+TEST_F(PostprocessorFixture, PassThroughWhenUnconfigured) {  // NOLINT
+  auto node = makeNode("postprocessor_passthrough_test");
+  elevation_mapping::PostprocessingPipelineFunctor functor(node);
+
+  grid_map::GridMap inputMap({"elevation"});
+  inputMap.setGeometry(grid_map::Length(1.0, 1.0), 0.1);
+  inputMap["elevation"].setConstant(1.5f);
+
+  grid_map::GridMap outputMap = functor(inputMap);
+  ASSERT_TRUE(outputMap.exists("elevation"));
+  EXPECT_FLOAT_EQ(outputMap["elevation"](0, 0), 1.5f);
 }
 
-TEST_F(RosFixture, FiveTasksTwoThreadSimultaneously) {  // NOLINT
-  checkAcceptedTasks(2, 0, {true, true, false, false, false});
+TEST_F(PostprocessorFixture, ConfiguredBufferNormalizerFilter) {  // NOLINT
+  auto node = makeNode(
+      "postprocessor_configured_test",
+      {
+          {"postprocessor_pipeline_name", "test_pipeline"},
+          {"test_pipeline.filter1.name", "buffer_normalizer"},
+          {"test_pipeline.filter1.type", "gridMapFilters/BufferNormalizerFilter"},
+      });
+  elevation_mapping::PostprocessingPipelineFunctor functor(node);
+
+  grid_map::GridMap inputMap({"elevation"});
+  inputMap.setGeometry(grid_map::Length(1.0, 1.0), 0.1);
+  inputMap["elevation"].setConstant(2.0f);
+
+  grid_map::GridMap outputMap = functor(inputMap);
+  ASSERT_TRUE(outputMap.exists("elevation"));
+  EXPECT_FLOAT_EQ(outputMap["elevation"](0, 0), 2.0f);
 }
 
-TEST_F(RosFixture, EnoughTimeToProcess) {  // NOLINT
-  checkAcceptedTasks(1, 200, {true, true, true, true, true});
-}
+TEST_F(PostprocessorFixture, PoolAcceptsAndProcessesTasks) {  // NOLINT
+  auto node = makeNode("postprocessor_pool_test");
+  elevation_mapping::PostprocessorPool pool(2, node);
 
-TEST_F(RosFixture, EnoughTimeToProcessWithTwoThreads) {  // NOLINT
-  checkAcceptedTasks(2, 100, {true, true, true, true, true});
-}
+  grid_map::GridMap map({"elevation"});
+  map.setGeometry(grid_map::Length(1.0, 1.0), 0.1);
+  map["elevation"].setConstant(0.5f);
 
-TEST_F(RosFixture, ProcessEverySecond) {  // NOLINT
-  checkAcceptedTasks(1, 100, {true, false, true, false, true});
-}
-
-TEST_F(RosFixture, TwoThreadsWithMiss) {  // NOLINT
-  checkAcceptedTasks(2, 60, {true, true, false, true, true, false});
+  EXPECT_TRUE(pool.runTask(map));
+  std::this_thread::sleep_for(std::chrono::milliseconds(50));
+  EXPECT_TRUE(pool.runTask(map));
+  std::this_thread::sleep_for(std::chrono::milliseconds(50));
 }

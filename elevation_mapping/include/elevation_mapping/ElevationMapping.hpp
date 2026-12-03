@@ -1,5 +1,5 @@
 /*
- * ElevationMap.hpp
+ * ElevationMapping.hpp
  *
  *  Created on: Nov 12, 2013
  *      Author: Péter Fankhauser
@@ -9,26 +9,28 @@
 #pragma once
 
 // Grid Map
-#include <grid_map_msgs/GetGridMap.h>
-#include <grid_map_msgs/ProcessFile.h>
-#include <grid_map_msgs/SetGridMap.h>
+#include <grid_map_msgs/srv/get_grid_map.hpp>
+#include <grid_map_msgs/srv/process_file.hpp>
+#include <grid_map_msgs/srv/set_grid_map.hpp>
 
-// ROS
-#include <geometry_msgs/PoseWithCovarianceStamped.h>
+// ROS 2
+#include <geometry_msgs/msg/pose_with_covariance_stamped.hpp>
 #include <message_filters/cache.h>
 #include <message_filters/subscriber.h>
-#include <ros/ros.h>
-#include <sensor_msgs/PointCloud2.h>
-#include <std_srvs/Empty.h>
-#include <std_srvs/Trigger.h>
-#include <tf/transform_listener.h>
+#include <rclcpp/rclcpp.hpp>
+#include <sensor_msgs/msg/point_cloud2.hpp>
+#include <std_srvs/srv/empty.hpp>
+#include <std_srvs/srv/trigger.hpp>
+#include <tf2_ros/buffer.h>
+#include <tf2_ros/transform_listener.h>
 
 // Eigen
 #include <Eigen/Core>
 #include <Eigen/Geometry>
 
-// Boost
-#include <boost/thread.hpp>
+// STL
+#include <memory>
+#include <string>
 
 // Elevation Mapping
 #include "elevation_mapping/ElevationMap.hpp"
@@ -52,9 +54,9 @@ class ElevationMapping {
   /*!
    * Constructor.
    *
-   * @param nodeHandle the ROS node handle.
+   * @param nodeHandle the ROS 2 node.
    */
-  explicit ElevationMapping(ros::NodeHandle& nodeHandle);
+  explicit ElevationMapping(std::shared_ptr<rclcpp::Node>& nodeHandle);
 
   /*!
    * Destructor.
@@ -68,127 +70,87 @@ class ElevationMapping {
    * @param publishPointCloud If true, publishes the pointcloud after updating the map.
    * @param sensorProcessor_ The sensorProcessor to use in this callback.
    */
-  void pointCloudCallback(const sensor_msgs::PointCloud2ConstPtr& pointCloudMsg, bool publishPointCloud,
+  void pointCloudCallback(const sensor_msgs::msg::PointCloud2::ConstSharedPtr& pointCloudMsg, bool publishPointCloud,
                           const SensorProcessorBase::Ptr& sensorProcessor_);
 
   /*!
    * Callback function for the update timer. Forces an update of the map from
    * the robot's motion if no new measurements are received for a certain time
    * period.
-   *
-   * @param timerEvent    The timer event.
    */
-  void mapUpdateTimerCallback(const ros::TimerEvent& timerEvent);
+  void mapUpdateTimerCallback();
 
   /*!
    * Callback function for the fused map publish timer. Publishes the fused map
    * based on configurable duration.
-   *
-   * @param timerEvent    The timer event.
    */
-  void publishFusedMapCallback(const ros::TimerEvent& timerEvent);
+  void publishFusedMapCallback();
 
   /*!
    * Callback function for cleaning map based on visibility ray tracing.
-   *
-   * @param timerEvent  The timer event.
    */
-  void visibilityCleanupCallback(const ros::TimerEvent& timerEvent);
+  void visibilityCleanupCallback();
 
   /*!
    * ROS service callback function to trigger the fusion of the entire
    * elevation map.
-   *
-   * @param request     The ROS service request.
-   * @param response    The ROS service response.
-   * @return true if successful.
    */
-  bool fuseEntireMapServiceCallback(std_srvs::Empty::Request& request, std_srvs::Empty::Response& response);
+  void fuseEntireMapServiceCallback(const std::shared_ptr<std_srvs::srv::Empty::Request> request,
+                                    std::shared_ptr<std_srvs::srv::Empty::Response> response);
 
   /*!
    * ROS service callback function to return a submap of the fused elevation map.
-   *
-   * @param request     The ROS service request defining the location and size of the fused submap.
-   * @param response    The ROS service response containing the requested fused submap.
-   * @return true if successful.
    */
-  bool getFusedSubmapServiceCallback(grid_map_msgs::GetGridMap::Request& request, grid_map_msgs::GetGridMap::Response& response);
+  void getFusedSubmapServiceCallback(const std::shared_ptr<grid_map_msgs::srv::GetGridMap::Request> request,
+                                     std::shared_ptr<grid_map_msgs::srv::GetGridMap::Response> response);
 
   /*!
    * ROS service callback function to return a submap of the raw elevation map.
-   *
-   * @param request     The ROS service request defining the location and size of the raw submap.
-   * @param response    The ROS service response containing the requested raw submap.
-   * @return true if successful.
    */
-  bool getRawSubmapServiceCallback(grid_map_msgs::GetGridMap::Request& request, grid_map_msgs::GetGridMap::Response& response);
+  void getRawSubmapServiceCallback(const std::shared_ptr<grid_map_msgs::srv::GetGridMap::Request> request,
+                                   std::shared_ptr<grid_map_msgs::srv::GetGridMap::Response> response);
 
   /*!
    * ROS service callback function to enable updates of the elevation map.
-   *
-   * @param request     The ROS service request.
-   * @param response    The ROS service response.
-   * @return true if successful.
    */
-  bool enableUpdatesServiceCallback(std_srvs::Empty::Request& request, std_srvs::Empty::Response& response);
+  void enableUpdatesServiceCallback(const std::shared_ptr<std_srvs::srv::Empty::Request> request,
+                                    std::shared_ptr<std_srvs::srv::Empty::Response> response);
 
   /*!
    * ROS service callback function to disable updates of the elevation map.
-   *
-   * @param request     The ROS service request.
-   * @param response    The ROS service response.
-   * @return true if successful.
    */
-  bool disableUpdatesServiceCallback(std_srvs::Empty::Request& request, std_srvs::Empty::Response& response);
+  void disableUpdatesServiceCallback(const std::shared_ptr<std_srvs::srv::Empty::Request> request,
+                                     std::shared_ptr<std_srvs::srv::Empty::Response> response);
 
   /*!
    * ROS service callback function to clear all data of the elevation map.
-   *
-   * @param request     The ROS service request.
-   * @param response    The ROS service response.
-   * @return true if successful.
    */
-  bool clearMapServiceCallback(std_srvs::Empty::Request& request, std_srvs::Empty::Response& response);
+  void clearMapServiceCallback(const std::shared_ptr<std_srvs::srv::Empty::Request> request,
+                               std::shared_ptr<std_srvs::srv::Empty::Response> response);
 
   /*!
    * ROS service callback function to allow for setting the individual layers of the elevation map through a service call.
-   * The layer mask can be used to only set certain cells and not the entire map. Cells
-   * containing NAN in the mask are not set, all the others are set. If the layer mask is
-   * not supplied, the entire map will be set in the intersection of both maps. The
-   * provided map can be of different size and position than the map that will be altered.
-   *
-   * @param request    The ROS service request.
-   * @param response   The ROS service response.
-   * @return true if successful.
    */
-  bool maskedReplaceServiceCallback(grid_map_msgs::SetGridMap::Request& request, grid_map_msgs::SetGridMap::Response& response);
+  void maskedReplaceServiceCallback(const std::shared_ptr<grid_map_msgs::srv::SetGridMap::Request> request,
+                                    std::shared_ptr<grid_map_msgs::srv::SetGridMap::Response> response);
 
   /*!
    * ROS service callback function to save the grid map with all layers to a ROS bag file.
-   *
-   * @param request   The ROS service request.
-   * @param response  The ROS service response.
-   * @return true if successful.
    */
-  bool saveMapServiceCallback(grid_map_msgs::ProcessFile::Request& request, grid_map_msgs::ProcessFile::Response& response);
+  void saveMapServiceCallback(const std::shared_ptr<grid_map_msgs::srv::ProcessFile::Request> request,
+                              std::shared_ptr<grid_map_msgs::srv::ProcessFile::Response> response);
 
   /*!
    * ROS service callback function to load the grid map with all layers from a ROS bag file.
-   *
-   * @param request     The ROS service request.
-   * @param response    The ROS service response.
-   * @return true if successful.
    */
-  bool loadMapServiceCallback(grid_map_msgs::ProcessFile::Request& request, grid_map_msgs::ProcessFile::Response& response);
+  void loadMapServiceCallback(const std::shared_ptr<grid_map_msgs::srv::ProcessFile::Request> request,
+                              std::shared_ptr<grid_map_msgs::srv::ProcessFile::Response> response);
 
   /*!
    * ROS service callback function to reload parameters from the ros parameter server.
-   *
-   * @param request     The ROS service request.
-   * @param response    The ROS service response.
-   * @return true if successful.
    */
-  bool reloadParametersServiceCallback(std_srvs::Trigger::Request& request, std_srvs::Trigger::Response& response);
+  void reloadParametersServiceCallback(const std::shared_ptr<std_srvs::srv::Trigger::Request> request,
+                                       std::shared_ptr<std_srvs::srv::Trigger::Response> response);
 
  private:
   /*!
@@ -222,26 +184,16 @@ class ElevationMapping {
   void setupTimers();
 
   /*!
-   * Separate thread for all fusion service calls.
-   */
-  void runFusionServiceThread();
-
-  /*!
-   * Separate thread for visibility cleanup.
-   */
-  void visibilityCleanupThread();
-
-  /*!
    * Update the elevation map from the robot motion up to a certain time.
    *
    * @param time    Time to which the map is updated to.
    * @return true if successful.
    */
-  bool updatePrediction(const ros::Time& time);
+  bool updatePrediction(const rclcpp::Time& time);
 
   /*!
    * Updates the location of the map to follow the tracking point. Takes care
-   * of the data handling the goes along with the relocalization.
+   * of the data handling that goes along with the relocalization.
    *
    * @return true if successful.
    */
@@ -267,39 +219,38 @@ class ElevationMapping {
    */
   bool isFusingEnabled();
 
-  //! ROS nodehandle.
-  ros::NodeHandle nodeHandle_;
+  //! ROS 2 node handle.
+  std::shared_ptr<rclcpp::Node> nodeHandle_;
 
  protected:
   //! Input sources.
   InputSourceManager inputSources_;
   //! ROS subscribers.
-  ros::Subscriber pointCloudSubscriber_;  //!< Deprecated, use input_source instead.
-  message_filters::Subscriber<geometry_msgs::PoseWithCovarianceStamped> robotPoseSubscriber_;
+  rclcpp::Subscription<sensor_msgs::msg::PointCloud2>::SharedPtr pointCloudSubscriber_;  //!< Deprecated, use input_sources instead.
+  message_filters::Subscriber<geometry_msgs::msg::PoseWithCovarianceStamped> robotPoseSubscriber_;
+
+  //! Callback groups for multi-threaded execution.
+  rclcpp::CallbackGroup::SharedPtr fusionServiceGroup_;
+  rclcpp::CallbackGroup::SharedPtr visibilityCleanupGroup_;
 
   //! ROS service servers.
-  ros::ServiceServer fusionTriggerService_;
-  ros::ServiceServer fusedSubmapService_;
-  ros::ServiceServer rawSubmapService_;
-  ros::ServiceServer enableUpdatesService_;
-  ros::ServiceServer disableUpdatesService_;
-  ros::ServiceServer clearMapService_;
-  ros::ServiceServer maskedReplaceService_;
-  ros::ServiceServer saveMapService_;
-  ros::ServiceServer loadMapService_;
-  ros::ServiceServer reloadParametersService_;
-
-  //! Callback thread for the fusion services.
-  boost::thread fusionServiceThread_;
-
-  //! Callback queue for fusion service thread.
-  ros::CallbackQueue fusionServiceQueue_;
+  rclcpp::Service<std_srvs::srv::Empty>::SharedPtr fusionTriggerService_;
+  rclcpp::Service<grid_map_msgs::srv::GetGridMap>::SharedPtr fusedSubmapService_;
+  rclcpp::Service<grid_map_msgs::srv::GetGridMap>::SharedPtr rawSubmapService_;
+  rclcpp::Service<std_srvs::srv::Empty>::SharedPtr enableUpdatesService_;
+  rclcpp::Service<std_srvs::srv::Empty>::SharedPtr disableUpdatesService_;
+  rclcpp::Service<std_srvs::srv::Empty>::SharedPtr clearMapService_;
+  rclcpp::Service<grid_map_msgs::srv::SetGridMap>::SharedPtr maskedReplaceService_;
+  rclcpp::Service<grid_map_msgs::srv::ProcessFile>::SharedPtr saveMapService_;
+  rclcpp::Service<grid_map_msgs::srv::ProcessFile>::SharedPtr loadMapService_;
+  rclcpp::Service<std_srvs::srv::Trigger>::SharedPtr reloadParametersService_;
 
   //! Cache for the robot pose messages.
-  message_filters::Cache<geometry_msgs::PoseWithCovarianceStamped> robotPoseCache_;
+  message_filters::Cache<geometry_msgs::msg::PoseWithCovarianceStamped> robotPoseCache_;
 
-  //! TF listener and broadcaster.
-  tf::TransformListener transformListener_;
+  //! TF2 buffer and listener.
+  std::shared_ptr<tf2_ros::Buffer> transformBuffer_;
+  std::shared_ptr<tf2_ros::TransformListener> transformListener_;
 
   struct Parameters {
     //! Size of the cache for the robot pose messages.
@@ -313,7 +264,7 @@ class ElevationMapping {
     std::string trackPointFrameId_;
 
     //! ROS topics for subscriptions.
-    std::string pointCloudTopic_;  //!< Deprecated, use input_source instead.
+    std::string pointCloudTopic_;  //!< Deprecated, use input_sources instead.
     std::string robotPoseTopic_;
 
     //! If true, robot motion updates are ignored.
@@ -323,20 +274,20 @@ class ElevationMapping {
     bool updatesEnabled_{true};
 
     //! Maximum time that the map will not be updated.
-    ros::Duration maxNoUpdateDuration_;
+    rclcpp::Duration maxNoUpdateDuration_{0, 0};
 
     //! Time tolerance for updating the map with data before the last update.
     //! This is useful when having multiple sensors adding data to the map.
-    ros::Duration timeTolerance_;
+    rclcpp::Duration timeTolerance_{0, 0};
 
-    //! Duration for the publishing the fusing map.
-    ros::Duration fusedMapPublishTimerDuration_;
+    //! Duration for publishing the fused map.
+    rclcpp::Duration fusedMapPublishTimerDuration_{0, 0};
 
     //! If map is fused after every change for debugging/analysis purposes.
     bool isContinuouslyFusing_{false};
 
     //! Duration for the raytracing cleanup timer.
-    ros::Duration visibilityCleanupTimerDuration_;
+    rclcpp::Duration visibilityCleanupTimerDuration_{0, 0};
 
     //! Name of the mask layer used in the masked replace service
     std::string maskedReplaceServiceMaskLayerName_;
@@ -374,22 +325,16 @@ class ElevationMapping {
   RobotMotionMapUpdater robotMotionMapUpdater_;
 
   //! Timer for the robot motion update.
-  ros::Timer mapUpdateTimer_;
+  rclcpp::TimerBase::SharedPtr mapUpdateTimer_;
 
   //! Time of the last point cloud update.
-  ros::Time lastPointCloudUpdateTime_;
+  rclcpp::Time lastPointCloudUpdateTime_;
 
   //! Timer for publishing the fused map.
-  ros::Timer fusedMapPublishTimer_;
+  rclcpp::TimerBase::SharedPtr fusedMapPublishTimer_;
 
   //! Timer for the raytracing cleanup.
-  ros::Timer visibilityCleanupTimer_;
-
-  //! Callback queue for raytracing cleanup thread.
-  ros::CallbackQueue visibilityCleanupQueue_;
-
-  //! Callback thread for raytracing cleanup.
-  boost::thread visibilityCleanupThread_;
+  rclcpp::TimerBase::SharedPtr visibilityCleanupTimer_;
 
   //! Becomes true when corresponding poses and point clouds can be found
   bool receivedFirstMatchingPointcloudAndPose_;

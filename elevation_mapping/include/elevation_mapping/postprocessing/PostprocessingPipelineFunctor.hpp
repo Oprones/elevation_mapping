@@ -1,5 +1,5 @@
 /*
- * PostprocessingPipelineFunctor.cpp
+ * PostprocessingPipelineFunctor.hpp
  *
  *  Created on: Sep. 14, 2020
  *      Author: Magnus Gärtner
@@ -8,9 +8,13 @@
 
 #pragma once
 
-#include <ros/ros.h>
 #include <filters/filter_chain.hpp>
 #include <grid_map_core/GridMap.hpp>
+#include <grid_map_msgs/msg/grid_map.hpp>
+#include <rclcpp/rclcpp.hpp>
+
+#include <memory>
+#include <string>
 
 // Elevation Mapping
 #include "elevation_mapping/ThreadSafeDataWrapper.hpp"
@@ -19,16 +23,6 @@ namespace elevation_mapping {
 
 /**
  * @brief A configurable postprocessing functor, it applies the configured filter pipeline to the input.
- *
- *   Usage:
- *   ========
- *
- *   // Create the functor, it will configure the postprocessing pipeline from the ros parameters.
- *   PostprocessingPipelineFunctor postprocessor(nodeHandle);
- *
- *   // Call the functor by feeding it some input data. It will postprocess and publish the processed data.
- *   postprocessor(gridMap);
- *
  */
 class PostprocessingPipelineFunctor {
  public:
@@ -36,9 +30,9 @@ class PostprocessingPipelineFunctor {
 
   /**
    * @brief Explicit Constructor.
-   * @param nodeHandle The node handle to read parameters from and to publish output data.
+   * @param nodeHandle The ROS 2 node to read parameters from and to publish output data.
    */
-  explicit PostprocessingPipelineFunctor(ros::NodeHandle& nodeHandle);
+  explicit PostprocessingPipelineFunctor(std::shared_ptr<rclcpp::Node> nodeHandle);
 
   /**
    * @brief Destructor.
@@ -66,14 +60,14 @@ class PostprocessingPipelineFunctor {
   bool hasSubscribers() const;
 
  private:
-  //! @brief Reads in the parameters from the ROS parameter server.
+  //! @brief Reads in the parameters from the ROS 2 node.
   void readParameters();
 
-  //! ROS nodehandle.
-  ros::NodeHandle& nodeHandle_;
+  //! ROS 2 node handle.
+  std::shared_ptr<rclcpp::Node> nodeHandle_;
 
   //! Grid map publisher.
-  ros::Publisher publisher_;
+  rclcpp::Publisher<grid_map_msgs::msg::GridMap>::SharedPtr publisher_;
 
   //! Filter chain.
   filters::FilterChain<grid_map::GridMap> filterChain_;

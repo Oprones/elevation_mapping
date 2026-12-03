@@ -22,7 +22,9 @@ class LaserSensorProcessor : public SensorProcessorBase {
    * Constructor.
    * @param nodeHandle the ROS node handle.
    */
-  LaserSensorProcessor(ros::NodeHandle& nodeHandle, const SensorProcessorBase::GeneralParameters& generalParameters);
+  LaserSensorProcessor(std::shared_ptr<rclcpp::Node>& nodeHandle,
+                       const SensorProcessorBase::GeneralParameters& generalParameters,
+                       std::string parameterPrefix = "");
 
   /*!
    * Destructor.

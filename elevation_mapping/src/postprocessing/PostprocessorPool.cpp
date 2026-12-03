@@ -6,14 +6,18 @@
  *   Institute: ETH Zurich, ANYbotics
  */
 
+#include <algorithm>
+#include <utility>
+
 #include "elevation_mapping/postprocessing/PostprocessorPool.hpp"
 
 namespace elevation_mapping {
 
-PostprocessorPool::PostprocessorPool(std::size_t poolSize, ros::NodeHandle nodeHandle) {
+PostprocessorPool::PostprocessorPool(std::size_t poolSize, std::shared_ptr<rclcpp::Node> nodeHandle)
+    : nodeHandle_(std::move(nodeHandle)) {
   for (std::size_t i = 0; i < poolSize; ++i) {
     // Add worker to the collection.
-    workers_.emplace_back(std::make_unique<PostprocessingWorker>(nodeHandle));
+    workers_.emplace_back(std::make_unique<PostprocessingWorker>(nodeHandle_));
     // Create one service per thread
     availableServices_.push_back(i);
   }
@@ -65,7 +69,8 @@ void PostprocessorPool::wrapTask(size_t serviceIndex) {
   }
   // Suppress all exceptions.
   catch (const std::exception& exception) {
-    ROS_ERROR_STREAM("Postprocessor pipeline, thread " << serviceIndex << " experienced an error: " << exception.what());
+    RCLCPP_ERROR_STREAM(nodeHandle_->get_logger(),
+                        "Postprocessor pipeline, thread " << serviceIndex << " experienced an error: " << exception.what());
   }
 
   // Task has finished, so increment count of available threads.

@@ -6,50 +6,93 @@
  *  Institute: ETH Zurich, ANYbotics
  */
 
-#include "elevation_mapping/input_sources/InputSourceManager.hpp"
+#include <set>
+#include <string>
+#include <utility>
+#include <vector>
+
 #include "elevation_mapping/ElevationMapping.hpp"
+#include "elevation_mapping/input_sources/InputSourceManager.hpp"
 
 namespace elevation_mapping {
 
-InputSourceManager::InputSourceManager(const ros::NodeHandle& nodeHandle) : nodeHandle_(nodeHandle) {}
+InputSourceManager::InputSourceManager(const std::shared_ptr<rclcpp::Node>& nodeHandle) : nodeHandle_(nodeHandle) {}
 
 bool InputSourceManager::configureFromRos(const std::string& inputSourcesNamespace) {
-  XmlRpc::XmlRpcValue inputSourcesConfiguration;
-  if (!nodeHandle_.getParam(inputSourcesNamespace, inputSourcesConfiguration)) {
-    ROS_WARN(
-        "Could not load the input sources configuration from parameter\n "
-        "%s, are you sure it was pushed to the parameter server? Assuming\n "
-        "that you meant to leave it empty. Not subscribing to any inputs!\n",
-        nodeHandle_.resolveName(inputSourcesNamespace).c_str());
+  // Check if a direct parameter exists at inputSourcesNamespace (e.g., list of input names or invalid scalar).
+  if (nodeHandle_->has_parameter(inputSourcesNamespace)) {
+    const auto param = nodeHandle_->get_parameter(inputSourcesNamespace);
+    if (param.get_type() == rclcpp::ParameterType::PARAMETER_STRING_ARRAY) {
+      const auto sourceNames = param.as_string_array();
+      if (sourceNames.empty()) {
+        // Explicit empty list configures zero inputs.
+        return true;
+      }
+      return configure(sourceNames, inputSourcesNamespace);
+    }
+    RCLCPP_ERROR(nodeHandle_->get_logger(),
+                 "%s: The input sources specification must be a nested parameter map or string array, but has parameter type %d.",
+                 inputSourcesNamespace.c_str(), static_cast<int>(param.get_type()));
     return false;
   }
-  return configure(inputSourcesConfiguration, inputSourcesNamespace);
+
+  // Discover child source names under `<inputSourcesNamespace>.<source_name>.*`.
+  const auto listed = nodeHandle_->list_parameters({inputSourcesNamespace}, 10);
+  const std::string prefix = inputSourcesNamespace + ".";
+  std::vector<std::string> sourceNames;
+  std::set<std::string> seenNames;
+  for (const auto& paramName : listed.names) {
+    if (paramName.rfind(prefix, 0) != 0) {
+      continue;
+    }
+    const std::size_t nextDot = paramName.find('.', prefix.size());
+    if (nextDot == std::string::npos) {
+      continue;
+    }
+    const std::string childName = paramName.substr(prefix.size(), nextDot - prefix.size());
+    if (!childName.empty() && seenNames.insert(childName).second) {
+      sourceNames.push_back(childName);
+    }
+  }
+
+  if (sourceNames.empty()) {
+    RCLCPP_WARN(nodeHandle_->get_logger(),
+                "Could not load the input sources configuration from parameter %s, are you sure it was loaded? "
+                "Assuming that you meant to leave it empty. Not subscribing to any inputs!",
+                inputSourcesNamespace.c_str());
+    return false;
+  }
+
+  return configure(sourceNames, inputSourcesNamespace);
 }
 
-bool InputSourceManager::configure(const XmlRpc::XmlRpcValue& config, const std::string& sourceConfigurationName) {
-  if (config.getType() == XmlRpc::XmlRpcValue::TypeArray &&
-      config.size() == 0) {  // Use Empty array as special case to explicitly configure no inputs.
+bool InputSourceManager::configure(const std::vector<std::string>& sourceNames, const std::string& sourceConfigurationName) {
+  if (sourceNames.empty()) {
     return true;
-  }
-
-  if (config.getType() != XmlRpc::XmlRpcValue::TypeStruct) {
-    ROS_ERROR(
-        "%s: The input sources specification must be a struct. but is of "
-        "of XmlRpcType %d",
-        sourceConfigurationName.c_str(), config.getType());
-    ROS_ERROR("The xml passed in is formatted as follows:\n %s", config.toXml().c_str());
-    return false;
   }
 
   bool successfulConfiguration = true;
   std::set<std::string> subscribedTopics;
-  SensorProcessorBase::GeneralParameters generalSensorProcessorConfig{nodeHandle_.param("robot_base_frame_id", std::string("/robot")),
-                                                                      nodeHandle_.param("map_frame_id", std::string("/map"))};
-  // Configure all input sources in the list.
-  for (const auto& inputConfig : config) {
-    Input source{(ros::NodeHandle(nodeHandle_.resolveName(sourceConfigurationName + "/" + inputConfig.first)))};
 
-    const bool configured{source.configure(inputConfig.first, inputConfig.second, generalSensorProcessorConfig)};
+  std::string robotBaseFrameId = "robot";
+  if (!nodeHandle_->has_parameter("robot_base_frame_id")) {
+    nodeHandle_->declare_parameter<std::string>("robot_base_frame_id", robotBaseFrameId);
+  }
+  nodeHandle_->get_parameter("robot_base_frame_id", robotBaseFrameId);
+
+  std::string mapFrameId = "map";
+  if (!nodeHandle_->has_parameter("map_frame_id")) {
+    nodeHandle_->declare_parameter<std::string>("map_frame_id", mapFrameId);
+  }
+  nodeHandle_->get_parameter("map_frame_id", mapFrameId);
+
+  SensorProcessorBase::GeneralParameters generalSensorProcessorConfig{robotBaseFrameId, mapFrameId};
+
+  // Configure all input sources in the list.
+  for (const auto& sourceName : sourceNames) {
+    Input source{nodeHandle_};
+
+    const bool configured{source.configure(sourceName, sourceConfigurationName, generalSensorProcessorConfig)};
     if (!configured) {
       successfulConfiguration = false;
       continue;
@@ -65,10 +108,9 @@ bool InputSourceManager::configure(const XmlRpc::XmlRpcValue& config, const std:
     if (topicIsUnique) {
       sources_.push_back(std::move(source));
     } else {
-      ROS_WARN(
-          "The input sources specification tried to subscribe to %s "
-          "multiple times. Only subscribing once.",
-          subscribedTopic.c_str());
+      RCLCPP_WARN(nodeHandle_->get_logger(),
+                  "The input sources specification tried to subscribe to %s multiple times. Only subscribing once.",
+                  subscribedTopic.c_str());
       successfulConfiguration = false;
     }
   }
